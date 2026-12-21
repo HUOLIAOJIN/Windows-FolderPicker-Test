@@ -34,28 +34,29 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     auto t = Clock::now();
     HRESULT hr = CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
                                   IID_PPV_ARGS(&dialog));
-    std::wcout << L"[璁℃椂] CoCreateInstance: " << ElapsedMs(t) << L" ms, "
+    std::wcout << L"[计时] CoCreateInstance: " << ElapsedMs(t) << L" ms, "
                << HResultText(hr) << L"\n";
     if (FAILED(hr)) return hr;
 
     FILEOPENDIALOGOPTIONS options{};
     t = Clock::now();
     hr = dialog->GetOptions(&options);
-    std::wcout << L"[璁℃椂] GetOptions: " << ElapsedMs(t) << L" ms, "
+    std::wcout << L"[计时] GetOptions: " << ElapsedMs(t) << L" ms, "
                << HResultText(hr) << L"\n";
     if (FAILED(hr)) return hr;
 
-    // 涓庡綍鎾К鐨勬枃浠跺す閫夋嫨妯″紡淇濇寔涓€鑷达細鍗曢€夈€佹枃浠跺す銆佹枃浠剁郴缁熻矾寰勩€?    options |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOVALIDATE;
+    // 与录播姬的文件夹选择模式保持一致：单选、文件夹、文件系统路径。
+    options |= FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM | FOS_NOVALIDATE;
 
     t = Clock::now();
     hr = dialog->SetOptions(options);
-    std::wcout << L"[璁℃椂] SetOptions: " << ElapsedMs(t) << L" ms, "
+    std::wcout << L"[计时] SetOptions: " << ElapsedMs(t) << L" ms, "
                << HResultText(hr) << L"\n";
     if (FAILED(hr)) return hr;
 
-    hr = dialog->SetTitle(L"閫夋嫨鏂囦欢澶?- 鐙珛娴嬭瘯");
+    hr = dialog->SetTitle(L"选择文件夹 - 独立测试");
     if (FAILED(hr)) {
-        std::wcout << L"[閿欒] SetTitle: " << HResultText(hr) << L"\n";
+        std::wcout << L"[错误] SetTitle: " << HResultText(hr) << L"\n";
         return hr;
     }
 
@@ -63,31 +64,31 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     t = Clock::now();
     hr = SHCreateItemFromParsingName(initialDirectory.c_str(), nullptr,
                                      IID_PPV_ARGS(&folder));
-    std::wcout << L"[璁℃椂] SHCreateItemFromParsingName: " << ElapsedMs(t)
+    std::wcout << L"[计时] SHCreateItemFromParsingName: " << ElapsedMs(t)
                << L" ms, " << HResultText(hr) << L"\n";
 
     if (SUCCEEDED(hr)) {
         t = Clock::now();
         hr = dialog->SetFolder(folder.Get());
-        std::wcout << L"[璁℃椂] SetFolder: " << ElapsedMs(t) << L" ms, "
+        std::wcout << L"[计时] SetFolder: " << ElapsedMs(t) << L" ms, "
                    << HResultText(hr) << L"\n";
         if (FAILED(hr)) return hr;
     } else {
-        std::wcout << L"[鎻愮ず] 鍒濆鐩綍鏃犳硶瑙ｆ瀽锛屽皢鐢辩郴缁熷喅瀹氬垵濮嬩綅缃€俓n";
+        std::wcout << L"[提示] 初始目录无法解析，将由系统决定初始位置。\n";
     }
 
     const double preShowMs = ElapsedMs(totalStart);
-    std::wcout << L"[璁℃椂] Show() 鍓嶅噯澶囨€昏€楁椂: " << preShowMs << L" ms\n";
-    std::wcout << L"[璇存槑] Show() 鐨勮€楁椂鍖呭惈鐢ㄦ埛鍋滅暀鏃堕棿锛屼笉鑳界洿鎺ュ綋浣滃垪琛ㄥ姞杞借€楁椂銆俓\n";
+    std::wcout << L"[计时] Show() 前准备总耗时: " << preShowMs << L" ms\n";
+    std::wcout << L"[说明] Show() 的耗时包含用户停留时间，不能直接当作列表加载耗时。\n";
 
     t = Clock::now();
     hr = dialog->Show(nullptr);
     const double showMs = ElapsedMs(t);
-    std::wcout << L"[璁℃椂] Show() 鎬昏€楁椂: " << showMs << L" ms, "
+    std::wcout << L"[计时] Show() 总耗时: " << showMs << L" ms, "
                << HResultText(hr) << L"\n";
 
     if (hr == HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
-        std::wcout << L"[缁撴灉] 鐢ㄦ埛鍙栨秷銆俓n";
+        std::wcout << L"[结果] 用户取消。\n";
         return hr;
     }
     if (FAILED(hr)) return hr;
@@ -112,7 +113,7 @@ int wmain() {
 
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(comHr)) {
-        std::wcerr << L"[閿欒] CoInitializeEx 澶辫触: " << HResultText(comHr) << L"\n";
+        std::wcerr << L"[错误] CoInitializeEx 失败: " << HResultText(comHr) << L"\n";
         return 1;
     }
 
@@ -123,13 +124,13 @@ int wmain() {
         initialDirectory = L"C:\\";
     }
 
-    std::wcout << L"Windows 鍘熺敓鏂囦欢澶归€夋嫨鍣ㄧ嫭绔嬫祴璇昞n"
-               << L"鍒濆鐩綍: " << initialDirectory << L"\n"
-               << L"鎸?Enter 鎵撳紑鏂囦欢澶归€夋嫨绐楀彛锛涜緭鍏?q 鍚庡洖杞﹂€€鍑恒€俓n"
-               << L"姣忔閫夋嫨鐨勭洰褰曚細浣滀负涓嬩竴娆℃墦寮€鐨勫垵濮嬬洰褰曘€俓n\n";
+    std::wcout << L"Windows 原生文件夹选择器独立测试\n"
+               << L"初始目录: " << initialDirectory << L"\n"
+               << L"按 Enter 打开文件夹选择窗口；输入 q 后回车退出。\n"
+               << L"每次选择的目录会作为下一次打开的初始目录。\n\n";
 
     for (;;) {
-        std::wcout << L"Enter=鎵撳紑锛宷=閫€鍑?> ";
+        std::wcout << L"Enter=打开，q=退出 > ";
         std::string command;
         if (!std::getline(std::cin, command)) break;
         if (command == "q" || command == "Q") break;
@@ -138,9 +139,9 @@ int wmain() {
         HRESULT hr = PickFolder(initialDirectory, selected);
         if (SUCCEEDED(hr)) {
             initialDirectory = selected;
-            std::wcout << L"[宸查€夋嫨] " << selected << L"\n";
+            std::wcout << L"[已选择] " << selected << L"\n";
         } else if (hr != HRESULT_FROM_WIN32(ERROR_CANCELLED)) {
-            std::wcout << L"[澶辫触] " << HResultText(hr) << L"\n";
+            std::wcout << L"[失败] " << HResultText(hr) << L"\n";
         }
         std::wcout << L"\n";
     }
