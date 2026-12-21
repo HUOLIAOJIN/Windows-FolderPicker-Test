@@ -13,6 +13,7 @@
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
+#pragma comment(lib, "user32.lib")
 
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
