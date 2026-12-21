@@ -6,6 +6,7 @@
 #include <wrl/client.h>
 
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <iostream>
 #include <string>
@@ -27,7 +28,7 @@ static std::wstring HResultText(HRESULT hr) {
 }
 
 static HRESULT PickFolder(const std::wstring& initialDirectory,
-                          std::wstring& selectedPath) {
+                          std::wstring& selectedPath, HWND owner) {
     const auto totalStart = Clock::now();
 
     ComPtr<IFileOpenDialog> dialog;
@@ -81,8 +82,9 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     std::wcout << L"[计时] Show() 前准备总耗时: " << preShowMs << L" ms\n";
     std::wcout << L"[说明] Show() 的耗时包含用户停留时间，不能直接当作列表加载耗时。\n";
 
+    std::wcout << L"[信息] Owner HWND: " << owner << L"\n";
     t = Clock::now();
-    hr = dialog->Show(nullptr);
+    hr = dialog->Show(owner);
     const double showMs = ElapsedMs(t);
     std::wcout << L"[计时] Show() 总耗时: " << showMs << L" ms, "
                << HResultText(hr) << L"\n";
@@ -107,7 +109,27 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     return S_OK;
 }
 
-int wmain() {
+int wmain(int argc, wchar_t* argv[]) {
+    HWND owner = nullptr;
+    for (int i = 1; i < argc; ++i) {
+        if (std::wstring(argv[i]) == L"--owner" && i + 1 < argc) {
+            wchar_t* end = nullptr;
+            const unsigned long long value = std::wcstoull(argv[++i], &end, 0);
+            if (end == argv[i] || *end != L'\0' || value == 0) {
+                std::wcerr << L"[错误] --owner 参数无效。示例：--owner 0x123456\n";
+                return 2;
+            }
+            owner = reinterpret_cast<HWND>(static_cast<ULONG_PTR>(value));
+            if (!IsWindow(owner)) {
+                std::wcerr << L"[错误] 指定的 HWND 不是有效窗口句柄。\n";
+                return 2;
+            }
+        } else {
+            std::wcerr << L"[用法] FolderPickerNativeTest.exe [--owner HWND]\n";
+            return 2;
+        }
+    }
+
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
 
@@ -136,7 +158,7 @@ int wmain() {
         if (command == "q" || command == "Q") break;
 
         std::wstring selected;
-        HRESULT hr = PickFolder(initialDirectory, selected);
+        HRESULT hr = PickFolder(initialDirectory, selected, owner);
         if (SUCCEEDED(hr)) {
             initialDirectory = selected;
             std::wcout << L"[已选择] " << selected << L"\n";
