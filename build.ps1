@@ -10,7 +10,7 @@ New-Item -ItemType Directory -Path $outDir -Force | Out-Null
 
 Push-Location $outDir
 try {
-    cl.exe /nologo /std:c++17 /EHsc /W4 /DUNICODE /D_UNICODE $source /Fe:FolderPickerNativeTest.exe /link ole32.lib shell32.lib
+    cl.exe /nologo /std:c++17 /EHsc /W4 /DUNICODE /D_UNICODE $source /Fe:FolderPickerNativeTest.exe /link ole32.lib shell32.lib comctl32.lib
     if ($LASTEXITCODE -ne 0) {
         throw "编译失败，退出代码：$LASTEXITCODE"
     }
