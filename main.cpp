@@ -187,8 +187,11 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
 
 int wmain(int argc, wchar_t* argv[]) {
     HWND owner = nullptr;
+    bool useSelfOwner = false;
     for (int i = 1; i < argc; ++i) {
-        if (std::wstring(argv[i]) == L"--owner" && i + 1 < argc) {
+        if (std::wstring(argv[i]) == L"--self-owner") {
+            useSelfOwner = true;
+        } else if (std::wstring(argv[i]) == L"--owner" && i + 1 < argc) {
             wchar_t* end = nullptr;
             const unsigned long long value = std::wcstoull(argv[++i], &end, 0);
             if (end == argv[i] || *end != L'\0' || value == 0) {
@@ -201,7 +204,7 @@ int wmain(int argc, wchar_t* argv[]) {
                 return 2;
             }
         } else {
-            std::wcerr << L"[用法] FolderPickerNativeTest.exe [--owner HWND]\n";
+            std::wcerr << L"[用法] FolderPickerNativeTest.exe [--owner HWND] [--self-owner]\n";
             return 2;
         }
     }
@@ -214,6 +217,18 @@ int wmain(int argc, wchar_t* argv[]) {
     if (FAILED(comHr)) {
         std::wcerr << L"[错误] CoInitializeEx 失败: " << HResultText(comHr) << L"\n";
         return 1;
+    }
+
+    if (useSelfOwner) {
+        owner = CreateWindowExW(0, L"STATIC", L"FolderPickerTestOwner",
+                                WS_POPUP, 0, 0, 1, 1,
+                                nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (!owner) {
+            std::wcerr << L"[错误] 创建自有测试 Owner 失败。\n";
+            CoUninitialize();
+            return 1;
+        }
+        std::wcout << L"[信息] 已创建同进程隐藏 Owner，HWND=" << owner << L"\n";
     }
 
     std::wstring initialDirectory;
@@ -247,6 +262,7 @@ int wmain(int argc, wchar_t* argv[]) {
         std::wcout << L"\n";
     }
 
+    if (useSelfOwner && owner) DestroyWindow(owner);
     CoUninitialize();
     return 0;
 }
