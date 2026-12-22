@@ -85,10 +85,21 @@ static LRESULT CALLBACK DialogCallWndProcHook(int code, WPARAM wParam, LPARAM lP
             } else if (message->message == WM_SHOWWINDOW && !gHasShow) {
                 gHasShow = true;
                 gFirstShow = now;
-            } else if (message->message == WM_PAINT && !gHasPaint) {
-                gHasPaint = true;
-                gFirstPaint = now;
             }
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+// WM_PAINT is retrieved from the thread queue before dispatch; observe it
+// with WH_GETMESSAGE rather than WH_CALLWNDPROC.
+static LRESULT CALLBACK DialogGetMessageHook(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HC_ACTION && wParam == PM_REMOVE) {
+        const auto* message = reinterpret_cast<const MSG*>(lParam);
+        if (message != nullptr && message->hwnd == gDialogHwnd &&
+            message->message == WM_PAINT && !gHasPaint) {
+            gHasPaint = true;
+            gFirstPaint = Clock::now();
         }
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
@@ -234,10 +245,13 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     HHOOK cbtHook = SetWindowsHookExW(WH_CBT, DialogCbtHook, nullptr, GetCurrentThreadId());
     HHOOK callWndProcHook = SetWindowsHookExW(
         WH_CALLWNDPROC, DialogCallWndProcHook, nullptr, GetCurrentThreadId());
-    LogLine("[窗口计时] 已安装当前线程窗口消息钩子，准备调用 Show()。\n");
+    HHOOK getMessageHook = SetWindowsHookExW(
+        WH_GETMESSAGE, DialogGetMessageHook, nullptr, GetCurrentThreadId());
+    LogLine("[窗口计时] 已安装当前线程窗口消息钩子（CBT/CALLWNDPROC/GETMESSAGE），准备调用 Show()。\n");
     t = Clock::now();
     hr = dialog->Show(owner);
     const double showMs = ElapsedMs(t);
+    if (getMessageHook) UnhookWindowsHookEx(getMessageHook);
     if (callWndProcHook) UnhookWindowsHookEx(callWndProcHook);
     if (cbtHook) UnhookWindowsHookEx(cbtHook);
     LogDialogWindowTrace();
