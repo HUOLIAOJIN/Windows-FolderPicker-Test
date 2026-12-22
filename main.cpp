@@ -111,7 +111,7 @@ public:
         return S_OK;
     }
     HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog*, IShellItem*,
-        FDESVR, FDESVR*) override { return E_NOTIMPL; }
+        FDE_SHAREVIOLATION_RESPONSE*) override { return E_NOTIMPL; }
     HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog*) override { return S_OK; }
     HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog*, IShellItem*,
         FDE_OVERWRITE_RESPONSE*) override { return E_NOTIMPL; }
