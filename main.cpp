@@ -92,15 +92,15 @@ static BOOL CALLBACK ListExplorerWindowsProc(HWND hwnd, LPARAM) {
          << reinterpret_cast<ULONG_PTR>(hwnd) << std::dec
          << "  PID=" << processId
          << "  Class=" << WideToUtf8(className)
-         << "  Title=" << WideToUtf8(title) << "\\n";
+         << "  Title=" << WideToUtf8(title) << "\n";
     LogLine(line.str());
     return TRUE;
 }
 
 static void ListExplorerWindows() {
-    LogLine("[窗口枚举] Explorer 可见顶层窗口：\\n");
+    LogLine("[窗口枚举] Explorer 可见顶层窗口：\n");
     EnumWindows(ListExplorerWindowsProc, 0);
-    LogLine("[窗口枚举] 完成。\\n\\n");
+    LogLine("[窗口枚举] 完成。\n\n");
 }
 
 static HRESULT PickFolder(const std::wstring& initialDirectory,
