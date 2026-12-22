@@ -8,6 +8,7 @@
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <string>
 
@@ -17,6 +18,39 @@
 
 using Microsoft::WRL::ComPtr;
 using Clock = std::chrono::steady_clock;
+
+static std::ofstream gLog;
+
+static void LogLine(const std::string& line) {
+    std::cout << line;
+    if (gLog.is_open()) {
+        gLog << line;
+        gLog.flush();
+    }
+}
+
+static std::string WideToUtf8(const wchar_t* value) {
+    if (!value || !*value) return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, value, -1, nullptr, 0, nullptr, nullptr);
+    if (size <= 1) return {};
+    std::string result(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, value, -1, result.data(), size, nullptr, nullptr);
+    result.resize(static_cast<size_t>(size - 1));
+    return result;
+}
+
+static void OpenDesktopLog() {
+    wchar_t profile[MAX_PATH]{};
+    const DWORD length = GetEnvironmentVariableW(L"USERPROFILE", profile, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH) return;
+    std::wstring path(profile);
+    path += L"\\Desktop\\FolderPickerNativeTest.log";
+    gLog.open(std::filesystem::path(path), std::ios::out | std::ios::app);
+    if (gLog.is_open()) {
+        gLog << "\n========== 新一轮运行 ==========\n";
+        gLog.flush();
+    }
+}
 
 static double ElapsedMs(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
@@ -52,18 +86,20 @@ static BOOL CALLBACK ListExplorerWindowsProc(HWND hwnd, LPARAM) {
     GetClassNameW(hwnd, className, 256);
     GetWindowTextW(hwnd, title, 512);
 
-    std::wcout << L"  HWND=0x" << std::hex
-               << reinterpret_cast<ULONG_PTR>(hwnd) << std::dec
-               << L"  PID=" << processId
-               << L"  Class=" << className
-               << L"  Title=" << title << L"\n";
+    std::ostringstream line;
+    line << "  HWND=0x" << std::hex
+         << reinterpret_cast<ULONG_PTR>(hwnd) << std::dec
+         << "  PID=" << processId
+         << "  Class=" << WideToUtf8(className)
+         << "  Title=" << WideToUtf8(title) << "\\n";
+    LogLine(line.str());
     return TRUE;
 }
 
 static void ListExplorerWindows() {
-    std::wcout << L"[窗口枚举] Explorer 可见顶层窗口：\n";
+    LogLine("[窗口枚举] Explorer 可见顶层窗口：\\n");
     EnumWindows(ListExplorerWindowsProc, 0);
-    std::wcout << L"[窗口枚举] 完成。\n\n";
+    LogLine("[窗口枚举] 完成。\\n\\n");
 }
 
 static HRESULT PickFolder(const std::wstring& initialDirectory,
@@ -171,6 +207,7 @@ int wmain(int argc, wchar_t* argv[]) {
 
     SetConsoleOutputCP(CP_UTF8);
     SetConsoleCP(CP_UTF8);
+    OpenDesktopLog();
 
     HRESULT comHr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
     if (FAILED(comHr)) {
