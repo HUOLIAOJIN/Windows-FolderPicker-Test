@@ -28,6 +28,44 @@ static std::wstring HResultText(HRESULT hr) {
     return buffer;
 }
 
+static BOOL CALLBACK ListExplorerWindowsProc(HWND hwnd, LPARAM) {
+    if (!IsWindowVisible(hwnd)) return TRUE;
+
+    DWORD processId = 0;
+    GetWindowThreadProcessId(hwnd, &processId);
+
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, processId);
+    if (!process) return TRUE;
+
+    wchar_t imagePath[MAX_PATH]{};
+    DWORD imagePathLength = MAX_PATH;
+    const BOOL gotPath = QueryFullProcessImageNameW(process, 0, imagePath, &imagePathLength);
+    CloseHandle(process);
+    if (!gotPath) return TRUE;
+
+    const wchar_t* fileName = wcsrchr(imagePath, L'\\');
+    fileName = fileName ? fileName + 1 : imagePath;
+    if (_wcsicmp(fileName, L"explorer.exe") != 0) return TRUE;
+
+    wchar_t className[256]{};
+    wchar_t title[512]{};
+    GetClassNameW(hwnd, className, 256);
+    GetWindowTextW(hwnd, title, 512);
+
+    std::wcout << L"  HWND=0x" << std::hex
+               << reinterpret_cast<ULONG_PTR>(hwnd) << std::dec
+               << L"  PID=" << processId
+               << L"  Class=" << className
+               << L"  Title=" << title << L"\n";
+    return TRUE;
+}
+
+static void ListExplorerWindows() {
+    std::wcout << L"[窗口枚举] Explorer 可见顶层窗口：\n";
+    EnumWindows(ListExplorerWindowsProc, 0);
+    std::wcout << L"[窗口枚举] 完成。\n\n";
+}
+
 static HRESULT PickFolder(const std::wstring& initialDirectory,
                           std::wstring& selectedPath, HWND owner) {
     const auto totalStart = Clock::now();
@@ -146,6 +184,8 @@ int wmain(int argc, wchar_t* argv[]) {
     } catch (...) {
         initialDirectory = L"C:\\";
     }
+
+    ListExplorerWindows();
 
     std::wcout << L"Windows 原生文件夹选择器独立测试\n"
                << L"初始目录: " << initialDirectory << L"\n"
