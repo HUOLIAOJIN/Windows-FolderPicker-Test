@@ -69,6 +69,57 @@ static bool gHasShow = false;
 static bool gHasPaint = false;
 static bool gSubclassAttached = false;
 
+static void LogShellEvent(const char* name) {
+    std::ostringstream line;
+    line << "[Shell事件] " << name << " elapsed_ms="
+         << std::fixed << std::setprecision(3) << ElapsedMs(gShowStart) << "\\n";
+    LogLine(line.str());
+}
+
+class FolderDialogEvents final : public IFileDialogEvents {
+public:
+    HRESULT STDMETHODCALLTYPE QueryInterface(REFIID riid, void** object) override {
+        if (!object) return E_POINTER;
+        *object = nullptr;
+        if (riid == IID_IUnknown || riid == IID_IFileDialogEvents) {
+            *object = static_cast<IFileDialogEvents*>(this);
+            AddRef();
+            return S_OK;
+        }
+        return E_NOINTERFACE;
+    }
+    ULONG STDMETHODCALLTYPE AddRef() override { return ++references_; }
+    ULONG STDMETHODCALLTYPE Release() override {
+        const ULONG value = --references_;
+        if (value == 0) delete this;
+        return value;
+    }
+    HRESULT STDMETHODCALLTYPE OnFileOk(IFileDialog*) override {
+        LogShellEvent("FileOk");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnFolderChanging(IFileDialog*, IShellItem*) override {
+        LogShellEvent("FolderChanging");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnFolderChange(IFileDialog*) override {
+        LogShellEvent("FolderChange");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnSelectionChange(IFileDialog*) override {
+        LogShellEvent("SelectionChange");
+        return S_OK;
+    }
+    HRESULT STDMETHODCALLTYPE OnShareViolation(IFileDialog*, IShellItem*,
+        FDESVR, FDESVR*) override { return E_NOTIMPL; }
+    HRESULT STDMETHODCALLTYPE OnTypeChange(IFileDialog*) override { return S_OK; }
+    HRESULT STDMETHODCALLTYPE OnOverwrite(IFileDialog*, IShellItem*,
+        FDE_OVERWRITE_RESPONSE*) override { return E_NOTIMPL; }
+
+private:
+    ULONG references_ = 1;
+};
+
 static LRESULT CALLBACK DialogPaintSubclassProc(
     HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
     UINT_PTR subclassId, DWORD_PTR referenceData) {
@@ -251,6 +302,15 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     std::wcout << L"[信息] Owner HWND: " << owner << L"\n";
     ResetDialogWindowTrace();
     gShowStart = Clock::now();
+    ComPtr<IFileDialogEvents> eventSink;
+    eventSink.Attach(new FolderDialogEvents());
+    DWORD eventCookie = 0;
+    const HRESULT adviseHr = dialog->Advise(eventSink.Get(), &eventCookie);
+    {
+        std::ostringstream line;
+        line << "[Shell事件] Advise hr=" << HResultText(adviseHr) << "\\n";
+        LogLine(line.str());
+    }
     HHOOK cbtHook = SetWindowsHookExW(WH_CBT, DialogCbtHook, nullptr, GetCurrentThreadId());
     HHOOK callWndProcHook = SetWindowsHookExW(
         WH_CALLWNDPROC, DialogCallWndProcHook, nullptr, GetCurrentThreadId());
@@ -258,6 +318,12 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     t = Clock::now();
     hr = dialog->Show(owner);
     const double showMs = ElapsedMs(t);
+    if (SUCCEEDED(adviseHr) && eventCookie != 0) {
+        const HRESULT unadviseHr = dialog->Unadvise(eventCookie);
+        std::ostringstream line;
+        line << "[Shell事件] Unadvise hr=" << HResultText(unadviseHr) << "\\n";
+        LogLine(line.str());
+    }
     if (callWndProcHook) UnhookWindowsHookEx(callWndProcHook);
     if (cbtHook) UnhookWindowsHookEx(cbtHook);
     LogDialogWindowTrace();
