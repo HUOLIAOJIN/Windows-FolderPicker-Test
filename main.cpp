@@ -1,6 +1,7 @@
 #define UNICODE
 #define _UNICODE
 #include <windows.h>
+#include <commctrl.h>
 #include <shobjidl.h>
 #include <shlobj.h>
 #include <wrl/client.h>
@@ -66,10 +67,27 @@ static Clock::time_point gFirstPaint;
 static bool gHasWindowPos = false;
 static bool gHasShow = false;
 static bool gHasPaint = false;
+static bool gSubclassAttached = false;
+
+static LRESULT CALLBACK DialogPaintSubclassProc(
+    HWND hwnd, UINT message, WPARAM wParam, LPARAM lParam,
+    UINT_PTR subclassId, DWORD_PTR referenceData) {
+    if (message == WM_PAINT && !gHasPaint) {
+        gHasPaint = true;
+        gFirstPaint = Clock::now();
+    }
+    const LRESULT result = DefSubclassProc(hwnd, message, wParam, lParam);
+    if (message == WM_NCDESTROY) {
+        RemoveWindowSubclass(hwnd, DialogPaintSubclassProc, subclassId);
+    }
+    return result;
+}
 
 static LRESULT CALLBACK DialogCbtHook(int code, WPARAM wParam, LPARAM lParam) {
     if (code == HCBT_ACTIVATE && gDialogHwnd == nullptr) {
         gDialogHwnd = reinterpret_cast<HWND>(wParam);
+        gSubclassAttached = SetWindowSubclass(
+            gDialogHwnd, DialogPaintSubclassProc, 0x46504B52, 0) != FALSE;
     }
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
@@ -91,25 +109,13 @@ static LRESULT CALLBACK DialogCallWndProcHook(int code, WPARAM wParam, LPARAM lP
     return CallNextHookEx(nullptr, code, wParam, lParam);
 }
 
-// WM_PAINT is retrieved from the thread queue before dispatch; observe it
-// with WH_GETMESSAGE rather than WH_CALLWNDPROC.
-static LRESULT CALLBACK DialogGetMessageHook(int code, WPARAM wParam, LPARAM lParam) {
-    if (code == HC_ACTION && wParam == PM_REMOVE) {
-        const auto* message = reinterpret_cast<const MSG*>(lParam);
-        if (message != nullptr && message->hwnd == gDialogHwnd &&
-            message->message == WM_PAINT && !gHasPaint) {
-            gHasPaint = true;
-            gFirstPaint = Clock::now();
-        }
-    }
-    return CallNextHookEx(nullptr, code, wParam, lParam);
-}
 
 static void ResetDialogWindowTrace() {
     gDialogHwnd = nullptr;
     gHasWindowPos = false;
     gHasShow = false;
     gHasPaint = false;
+    gSubclassAttached = false;
     gFirstWindowPos = Clock::time_point{};
     gFirstShow = Clock::time_point{};
     gFirstPaint = Clock::time_point{};
@@ -120,6 +126,9 @@ static void LogDialogWindowTrace() {
     line << "[窗口计时] HWND=0x" << std::hex
          << reinterpret_cast<ULONG_PTR>(gDialogHwnd) << std::dec << "\n";
     LogLine(line.str());
+    LogLine(gSubclassAttached
+        ? "[窗口计时] 对话框 WM_PAINT 子类钩子安装成功。\\n"
+        : "[窗口计时] 对话框 WM_PAINT 子类钩子安装失败。\\n");
     auto logMilestone = [](const char* name, bool found, Clock::time_point when) {
         std::ostringstream entry;
         entry << "[窗口计时] " << name << ": ";
@@ -245,13 +254,10 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     HHOOK cbtHook = SetWindowsHookExW(WH_CBT, DialogCbtHook, nullptr, GetCurrentThreadId());
     HHOOK callWndProcHook = SetWindowsHookExW(
         WH_CALLWNDPROC, DialogCallWndProcHook, nullptr, GetCurrentThreadId());
-    HHOOK getMessageHook = SetWindowsHookExW(
-        WH_GETMESSAGE, DialogGetMessageHook, nullptr, GetCurrentThreadId());
-    LogLine("[窗口计时] 已安装当前线程窗口消息钩子（CBT/CALLWNDPROC/GETMESSAGE），准备调用 Show()。\n");
+    LogLine("[窗口计时] 已安装当前线程窗口消息钩子（CBT/CALLWNDPROC），准备调用 Show()。\n");
     t = Clock::now();
     hr = dialog->Show(owner);
     const double showMs = ElapsedMs(t);
-    if (getMessageHook) UnhookWindowsHookEx(getMessageHook);
     if (callWndProcHook) UnhookWindowsHookEx(callWndProcHook);
     if (cbtHook) UnhookWindowsHookEx(cbtHook);
     LogDialogWindowTrace();
