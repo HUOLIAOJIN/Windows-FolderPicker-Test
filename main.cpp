@@ -12,6 +12,7 @@
 #include <iostream>
 #include <string>
 #include <sstream>
+#include <iomanip>
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -55,6 +56,75 @@ static void OpenDesktopLog() {
 
 static double ElapsedMs(Clock::time_point start) {
     return std::chrono::duration<double, std::milli>(Clock::now() - start).count();
+}
+
+static Clock::time_point gShowStart;
+static HWND gDialogHwnd = nullptr;
+static Clock::time_point gFirstWindowPos;
+static Clock::time_point gFirstShow;
+static Clock::time_point gFirstPaint;
+static bool gHasWindowPos = false;
+static bool gHasShow = false;
+static bool gHasPaint = false;
+
+static LRESULT CALLBACK DialogCbtHook(int code, WPARAM wParam, LPARAM lParam) {
+    if (code == HCBT_ACTIVATE && gDialogHwnd == nullptr) {
+        gDialogHwnd = reinterpret_cast<HWND>(wParam);
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+static LRESULT CALLBACK DialogCallWndProcHook(int code, WPARAM wParam, LPARAM lParam) {
+    if (code >= 0) {
+        const auto* message = reinterpret_cast<const CWPSTRUCT*>(lParam);
+        if (message != nullptr && message->hwnd == gDialogHwnd) {
+            const auto now = Clock::now();
+            if (message->message == WM_WINDOWPOSCHANGED && !gHasWindowPos) {
+                gHasWindowPos = true;
+                gFirstWindowPos = now;
+            } else if (message->message == WM_SHOWWINDOW && !gHasShow) {
+                gHasShow = true;
+                gFirstShow = now;
+            } else if (message->message == WM_PAINT && !gHasPaint) {
+                gHasPaint = true;
+                gFirstPaint = now;
+            }
+        }
+    }
+    return CallNextHookEx(nullptr, code, wParam, lParam);
+}
+
+static void ResetDialogWindowTrace() {
+    gDialogHwnd = nullptr;
+    gHasWindowPos = false;
+    gHasShow = false;
+    gHasPaint = false;
+    gFirstWindowPos = Clock::time_point{};
+    gFirstShow = Clock::time_point{};
+    gFirstPaint = Clock::time_point{};
+}
+
+static void LogDialogWindowTrace() {
+    std::ostringstream line;
+    line << "[窗口计时] HWND=0x" << std::hex
+         << reinterpret_cast<ULONG_PTR>(gDialogHwnd) << std::dec << "\n";
+    LogLine(line.str());
+    auto logMilestone = [](const char* name, bool found, Clock::time_point when) {
+        std::ostringstream entry;
+        entry << "[窗口计时] " << name << ": ";
+        if (found) {
+            entry << std::fixed << std::setprecision(3)
+                  << std::chrono::duration<double, std::milli>(when - gShowStart).count()
+                  << " ms (相对 Show 前)";
+        } else {
+            entry << "未捕获";
+        }
+        entry << "\n";
+        LogLine(entry.str());
+    };
+    logMilestone("FIRST_WINDOWPOS", gHasWindowPos, gFirstWindowPos);
+    logMilestone("FIRST_SHOW", gHasShow, gFirstShow);
+    logMilestone("FIRST_PAINT", gHasPaint, gFirstPaint);
 }
 
 static std::wstring HResultText(HRESULT hr) {
@@ -159,9 +229,18 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     std::wcout << L"[说明] Show() 的耗时包含用户停留时间，不能直接当作列表加载耗时。\n";
 
     std::wcout << L"[信息] Owner HWND: " << owner << L"\n";
+    ResetDialogWindowTrace();
+    gShowStart = Clock::now();
+    HHOOK cbtHook = SetWindowsHookExW(WH_CBT, DialogCbtHook, nullptr, GetCurrentThreadId());
+    HHOOK callWndProcHook = SetWindowsHookExW(
+        WH_CALLWNDPROC, DialogCallWndProcHook, nullptr, GetCurrentThreadId());
+    LogLine("[窗口计时] 已安装当前线程窗口消息钩子，准备调用 Show()。\n");
     t = Clock::now();
     hr = dialog->Show(owner);
     const double showMs = ElapsedMs(t);
+    if (callWndProcHook) UnhookWindowsHookEx(callWndProcHook);
+    if (cbtHook) UnhookWindowsHookEx(cbtHook);
+    LogDialogWindowTrace();
     std::wcout << L"[计时] Show() 总耗时: " << showMs << L" ms, "
                << HResultText(hr) << L"\n";
 
