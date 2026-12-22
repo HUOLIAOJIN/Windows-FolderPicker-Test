@@ -308,7 +308,7 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     const HRESULT adviseHr = dialog->Advise(eventSink.Get(), &eventCookie);
     {
         std::ostringstream line;
-        line << "[Shell事件] Advise hr=" << HResultText(adviseHr) << "\\n";
+        line << "[Shell事件] Advise hr=" << WideToUtf8(HResultText(adviseHr).c_str()) << "\\n";
         LogLine(line.str());
     }
     HHOOK cbtHook = SetWindowsHookExW(WH_CBT, DialogCbtHook, nullptr, GetCurrentThreadId());
@@ -321,7 +321,7 @@ static HRESULT PickFolder(const std::wstring& initialDirectory,
     if (SUCCEEDED(adviseHr) && eventCookie != 0) {
         const HRESULT unadviseHr = dialog->Unadvise(eventCookie);
         std::ostringstream line;
-        line << "[Shell事件] Unadvise hr=" << HResultText(unadviseHr) << "\\n";
+        line << "[Shell事件] Unadvise hr=" << WideToUtf8(HResultText(unadviseHr).c_str()) << "\\n";
         LogLine(line.str());
     }
     if (callWndProcHook) UnhookWindowsHookEx(callWndProcHook);
