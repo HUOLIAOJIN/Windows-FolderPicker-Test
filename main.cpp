@@ -11,6 +11,7 @@
 #include <fstream>
 #include <iostream>
 #include <string>
+#include <sstream>
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
